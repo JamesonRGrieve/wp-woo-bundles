@@ -78,7 +78,7 @@ final class AdminFields
         $discount = is_string($_POST[self::DISCOUNT] ?? null) && is_numeric($_POST[self::DISCOUNT]) ? (float) $_POST[self::DISCOUNT] : 0.0;
         // phpcs:enable
         try {
-            $items = ItemLines::parse(is_string($text) ? $text : '');
+            $items = ItemLines::parse($text);
             Bundles::apply($product, $items === [] ? null : new Bundle($items, $pricing, $pricing === Pricing::Sum ? $discount : 0.0));
         } catch (InvalidArgumentException $e) {
             WC_Admin_Meta_Boxes::add_error(sprintf(
