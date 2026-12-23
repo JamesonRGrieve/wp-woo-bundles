@@ -102,6 +102,7 @@ final class Cart
             $price = $bundle === null ? null : Storefront::sum($bundle, self::choices($line));
             if ($price !== null) {
                 $product->set_price((string) $price);
+                Storefront::pricedInCart($product);
             }
         }
     }

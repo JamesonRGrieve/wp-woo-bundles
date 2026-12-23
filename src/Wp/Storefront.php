@@ -22,6 +22,8 @@ final class Storefront
 
     /** Guards the price filter while it reads component prices (a bundle never prices through another). */
     private static bool $pricing = false;
+    /** @var \WeakMap<WC_Product, true>|null cart lines' bundles, priced by Cart::prices with their optional items */
+    private static ?\WeakMap $cartPriced = null;
 
     public static function register(): void
     {
@@ -37,11 +39,18 @@ final class Storefront
     public static function price(mixed $price, mixed $product): mixed
     {
         $bundle = $product instanceof WC_Product ? Bundles::get($product) : null;
-        if ($bundle === null || $bundle->pricing !== Pricing::Sum || self::$pricing) {
+        if ($bundle === null || $bundle->pricing !== Pricing::Sum || self::$pricing || ($product instanceof WC_Product && isset(self::$cartPriced[$product]))) {
             return $price;
         }
 
         return self::sum($bundle, []) ?? $price;
+    }
+
+    /** Marks a cart line's bundle as priced with its optional items, so its own price stands. */
+    public static function pricedInCart(WC_Product $product): void
+    {
+        self::$cartPriced ??= new \WeakMap();
+        self::$cartPriced[$product] = true;
     }
 
     /**
