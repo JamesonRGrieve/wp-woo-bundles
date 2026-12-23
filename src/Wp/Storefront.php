@@ -39,7 +39,7 @@ final class Storefront
     public static function price(mixed $price, mixed $product): mixed
     {
         $bundle = $product instanceof WC_Product ? Bundles::get($product) : null;
-        if ($bundle === null || $bundle->pricing !== Pricing::Sum || self::$pricing || ($product instanceof WC_Product && isset(self::$cartPriced[$product]))) {
+        if ($bundle === null || $bundle->pricing !== Pricing::Sum || self::$pricing || isset(self::$cartPriced[$product])) {
             return $price;
         }
 
