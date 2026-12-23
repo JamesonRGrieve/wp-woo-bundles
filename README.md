@@ -60,8 +60,7 @@ An item is a product or a variation ID. The contents are product meta (`_wcb_bun
 
 ## Status
 
-Bundle contents and pricing, storefront, cart and order lines are built, with unit tests. Tracked on the
-importer's Deck card (http://192.168.1.12/index.php/apps/deck/board/12/card/460).
+Bundle contents and pricing, storefront, cart and order lines are built, with unit tests. It has not yet been run end to end on a real WooCommerce store.
 
 ## Development
 
