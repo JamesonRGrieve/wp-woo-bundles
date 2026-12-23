@@ -53,8 +53,8 @@ final class Cart
     /** After a bundle line is added, add (or top up) a line for each component it includes. */
     public static function addComponents(mixed $key, mixed $productId, mixed $quantity, mixed $variationId, mixed $variation, mixed $data): void
     {
-        $cart = WC()->cart;
-        if (!is_string($key) || !is_array($data) || isset($data[MetaKeys::CART_PARENT]) || !$cart instanceof WC_Cart) {
+        $cart = self::cart();
+        if (!is_string($key) || !is_array($data) || isset($data[MetaKeys::CART_PARENT]) || $cart === null) {
             return;
         }
         $line = $cart->get_cart_item($key);
@@ -63,7 +63,7 @@ final class Cart
         if ($bundle === null) {
             return;
         }
-        $sets = (int) ($line['quantity'] ?? 1);
+        $sets = self::int($line['quantity'] ?? 1);
         $children = self::children($line);
         if ($children !== []) {
             self::syncQuantity($key, $sets);
@@ -76,7 +76,11 @@ final class Cart
                 $children[] = $child;
             }
         }
-        $cart->cart_contents[$key][MetaKeys::CART_CHILDREN] = $children;
+        $contents = $cart->get_cart_contents();
+        if (is_array($contents[$key] ?? null)) {
+            $contents[$key][MetaKeys::CART_CHILDREN] = $children;
+            $cart->set_cart_contents($contents);
+        }
     }
 
     /** Component lines cost nothing; a Sum-priced bundle line costs its chosen items' sum less the discount. */
@@ -86,18 +90,18 @@ final class Cart
             return;
         }
         foreach ($cart->get_cart() as $line) {
-            $product = $line['data'] ?? null;
-            if (!$product instanceof WC_Product) {
+            $product = is_array($line) ? ($line['data'] ?? null) : null;
+            if (!is_array($line) || !$product instanceof WC_Product) {
                 continue;
             }
             if (isset($line[MetaKeys::CART_PARENT])) {
-                $product->set_price(0);
+                $product->set_price('0');
                 continue;
             }
             $bundle = Bundles::get($product);
             $price = $bundle === null ? null : Storefront::sum($bundle, self::choices($line));
             if ($price !== null) {
-                $product->set_price($price);
+                $product->set_price((string) $price);
             }
         }
     }
@@ -105,8 +109,8 @@ final class Cart
     /** A bundle line's quantity carries to its components. */
     public static function syncQuantity(mixed $key, mixed $quantity): void
     {
-        $cart = WC()->cart;
-        if (!is_string($key) || !is_numeric($quantity) || !$cart instanceof WC_Cart) {
+        $cart = self::cart();
+        if (!is_string($key) || !is_numeric($quantity) || $cart === null) {
             return;
         }
         $line = $cart->get_cart_item($key);
@@ -121,7 +125,7 @@ final class Cart
         }
         foreach (self::children($line) as $childKey) {
             $child = $cart->get_cart_item($childKey);
-            $id = (int) (($child['variation_id'] ?? 0) ?: ($child['product_id'] ?? 0));
+            $id = self::int($child['variation_id'] ?? 0) ?: self::int($child['product_id'] ?? 0);
             if ($child !== [] && isset($perSet[$id])) {
                 $cart->set_quantity($childKey, $perSet[$id] * (int) $quantity, false);
             }
@@ -161,7 +165,7 @@ final class Cart
             return;
         }
         foreach ($cart->cart_contents as $key => $line) {
-            $parent = $line[MetaKeys::CART_PARENT] ?? null;
+            $parent = is_array($line) ? ($line[MetaKeys::CART_PARENT] ?? null) : null;
             if (is_string($parent) && !isset($cart->cart_contents[$parent])) {
                 unset($cart->cart_contents[$key]);
             }
@@ -179,9 +183,9 @@ final class Cart
     /** A component line has no remove link of its own. */
     public static function noRemoveLink(mixed $link, mixed $key): mixed
     {
-        $cart = WC()->cart;
+        $cart = self::cart();
 
-        return is_string($key) && $cart instanceof WC_Cart && isset($cart->get_cart_item($key)[MetaKeys::CART_PARENT]) ? '' : $link;
+        return is_string($key) && $cart !== null && isset($cart->get_cart_item($key)[MetaKeys::CART_PARENT]) ? '' : $link;
     }
 
     /**
@@ -191,9 +195,9 @@ final class Cart
      */
     public static function partOf(mixed $data, mixed $line): mixed
     {
-        $cart = WC()->cart;
+        $cart = self::cart();
         $parent = is_array($line) ? ($line[MetaKeys::CART_PARENT] ?? null) : null;
-        if (!is_array($data) || !is_string($parent) || !$cart instanceof WC_Cart) {
+        if (!is_array($data) || !is_string($parent) || $cart === null) {
             return $data;
         }
         $bundle = $cart->get_cart_item($parent)['data'] ?? null;
@@ -202,6 +206,20 @@ final class Cart
         }
 
         return $data;
+    }
+
+    /** The session's cart, or null where WooCommerce has none (admin, REST, cron). */
+    public static function cart(): ?WC_Cart
+    {
+        /** @var WC_Cart|null $cart */
+        $cart = WC()->cart;
+
+        return $cart;
+    }
+
+    private static function int(mixed $value): int
+    {
+        return is_numeric($value) ? (int) $value : 0;
     }
 
     /**

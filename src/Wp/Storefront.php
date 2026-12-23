@@ -70,7 +70,7 @@ final class Storefront
             return $purchasable;
         }
 
-        return $product instanceof WC_Product && $product->exists() && $product->get_status() === 'publish' && self::sum($bundle, []) !== null;
+        return $product->exists() && $product->get_status() === 'publish' && self::sum($bundle, []) !== null;
     }
 
     public static function inStock(mixed $inStock, mixed $product): mixed
@@ -139,7 +139,7 @@ final class Storefront
     {
         $product = is_int($productId) || is_string($productId) ? wc_get_product((int) $productId) : null;
         $bundle = $product instanceof WC_Product ? Bundles::get($product) : null;
-        if ($valid !== true || $bundle === null || !$product instanceof WC_Product) {
+        if ($valid !== true || $bundle === null) {
             return $valid;
         }
         $sets = is_numeric($quantity) ? max(1, (int) $quantity) : 1;

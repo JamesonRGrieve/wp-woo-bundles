@@ -6,7 +6,6 @@ declare(strict_types=1);
 
 namespace WooBundles\Wp;
 
-use WC_Cart;
 use WC_Order_Item_Product;
 use WC_Product;
 use WooBundles\Item;
@@ -35,8 +34,8 @@ final class Orders
         $parent = $line[MetaKeys::CART_PARENT] ?? null;
         if (is_string($parent)) {
             $item->add_meta_data(MetaKeys::ORDER_GROUP, $parent, true);
-            $cart = WC()->cart;
-            $bundle = $cart instanceof WC_Cart ? ($cart->get_cart_item($parent)['data'] ?? null) : null;
+            $cart = Cart::cart();
+            $bundle = $cart === null ? null : ($cart->get_cart_item($parent)['data'] ?? null);
             if ($bundle instanceof WC_Product) {
                 $item->add_meta_data(MetaKeys::ORDER_PART_OF, $bundle->get_name(), true);
             }
@@ -50,7 +49,7 @@ final class Orders
         }
         $chosen = array_map(static fn(Item $chosen): array => $chosen->toArray(), $bundle->chosen(Cart::choices($line)));
         $item->add_meta_data(MetaKeys::ORDER_GROUP, $key, true);
-        $item->add_meta_data(MetaKeys::ORDER_ITEMS, wp_json_encode($chosen), true);
+        $item->add_meta_data(MetaKeys::ORDER_ITEMS, (string) wp_json_encode($chosen), true);
     }
 
     public static function label(mixed $key, mixed $meta): mixed
