@@ -71,8 +71,8 @@ final class Cart
             return;
         }
         $line = $cart->get_cart_item($key);
-        $product = $line['data'] ?? null;
-        $bundle = $product instanceof WC_Product ? Bundles::get($product) : null;
+        $product = self::product($line);
+        $bundle = $product === null ? null : Bundles::get($product);
         if ($bundle === null) {
             return;
         }
@@ -104,8 +104,8 @@ final class Cart
         }
         self::settle($cart);
         foreach ($cart->get_cart() as $line) {
-            $product = is_array($line) ? ($line['data'] ?? null) : null;
-            if (!is_array($line) || !$product instanceof WC_Product) {
+            $product = self::product($line);
+            if (!is_array($line) || $product === null) {
                 continue;
             }
             if (isset($line[MetaKeys::CART_PARENT])) {
@@ -130,14 +130,14 @@ final class Cart
         $lines = $cart->cart_contents;
         $seen = [];
         foreach ($lines as $key => $line) {
-            $parent = is_array($line) ? ($line[MetaKeys::CART_PARENT] ?? null) : null;
-            if (!is_array($line) || $parent === null) {
+            if (!is_array($line) || !isset($line[MetaKeys::CART_PARENT])) {
                 continue;
             }
-            $bundle = is_string($parent) && is_array($lines[$parent] ?? null) ? $lines[$parent] : [];
+            $parent = self::parent($line);
+            $bundle = $parent === null ? [] : $cart->get_cart_item($parent);
             $id = self::productId($line);
             $units = (self::units($bundle)[$id] ?? 0) * self::int($bundle['quantity'] ?? 0);
-            if (!is_string($parent) || $units === 0 || isset($seen[$parent][$id])) {
+            if ($parent === null || $units === 0 || isset($seen[$parent][$id])) {
                 unset($cart->cart_contents[$key]);
                 continue;
             }
@@ -153,14 +153,14 @@ final class Cart
         $lines = self::cart()?->get_cart() ?? [];
         $parts = [];
         foreach ($lines as $line) {
-            $parent = is_array($line) ? ($line[MetaKeys::CART_PARENT] ?? null) : null;
-            if (is_array($line) && is_string($parent)) {
+            $parent = self::parent($line);
+            if (is_array($line) && $parent !== null) {
                 $parts[$parent][self::productId($line)] = true;
             }
         }
         foreach ($lines as $key => $line) {
-            $product = is_array($line) ? ($line['data'] ?? null) : null;
-            if (is_array($line) && $product instanceof WC_Product && !isset($line[MetaKeys::CART_PARENT])
+            $product = self::product($line);
+            if (is_array($line) && $product !== null && !isset($line[MetaKeys::CART_PARENT])
                 && array_diff_key(self::units($line), $parts[$key] ?? []) !== []) {
                 wc_add_notice(esc_html(sprintf(
                     /* translators: %s: bundle name */
@@ -250,8 +250,8 @@ final class Cart
             return;
         }
         $line = $cart->get_cart_item($key);
-        $product = $line['data'] ?? null;
-        $bundle = $product instanceof WC_Product ? Bundles::get($product) : null;
+        $product = self::product($line);
+        $bundle = $product === null ? null : Bundles::get($product);
         if ($bundle === null) {
             return;
         }
@@ -290,9 +290,8 @@ final class Cart
         if (self::$removing || !is_string($key) || !$cart instanceof WC_Cart) {
             return;
         }
-        $line = $cart->removed_cart_contents[$key] ?? null;
-        $parent = is_array($line) ? ($line[MetaKeys::CART_PARENT] ?? null) : null;
-        if (is_string($parent) && isset($cart->cart_contents[$parent])) {
+        $parent = self::parent($cart->removed_cart_contents[$key] ?? null);
+        if ($parent !== null && isset($cart->cart_contents[$parent])) {
             $cart->remove_cart_item($parent);
         }
     }
@@ -317,8 +316,8 @@ final class Cart
             return;
         }
         foreach ($cart->cart_contents as $key => $line) {
-            $parent = is_array($line) ? ($line[MetaKeys::CART_PARENT] ?? null) : null;
-            if (is_string($parent) && !isset($cart->cart_contents[$parent])) {
+            $parent = self::parent($line);
+            if ($parent !== null && !isset($cart->cart_contents[$parent])) {
                 unset($cart->cart_contents[$key]);
             }
         }
@@ -354,16 +353,32 @@ final class Cart
     public static function partOf(mixed $data, mixed $line): mixed
     {
         $cart = self::cart();
-        $parent = is_array($line) ? ($line[MetaKeys::CART_PARENT] ?? null) : null;
-        if (!is_array($data) || !is_string($parent) || $cart === null) {
+        $parent = self::parent($line);
+        if (!is_array($data) || $parent === null || $cart === null) {
             return $data;
         }
-        $bundle = $cart->get_cart_item($parent)['data'] ?? null;
-        if ($bundle instanceof WC_Product) {
+        $bundle = self::product($cart->get_cart_item($parent));
+        if ($bundle !== null) {
             $data[] = ['key' => __('Part of', self::DOMAIN), 'value' => $bundle->get_name()];
         }
 
         return $data;
+    }
+
+    /** A cart line's product. */
+    public static function product(mixed $line): ?WC_Product
+    {
+        $product = is_array($line) ? ($line['data'] ?? null) : null;
+
+        return $product instanceof WC_Product ? $product : null;
+    }
+
+    /** The key of the bundle line that a component line belongs to. */
+    public static function parent(mixed $line): ?string
+    {
+        $parent = is_array($line) ? ($line[MetaKeys::CART_PARENT] ?? null) : null;
+
+        return is_string($parent) ? $parent : null;
     }
 
     /** The session's cart, or null where WooCommerce has none (admin, REST, cron). */
@@ -383,9 +398,9 @@ final class Cart
      */
     private static function units(array $line): array
     {
-        $product = $line['data'] ?? null;
+        $product = self::product($line);
 
-        return ($product instanceof WC_Product ? Bundles::get($product) : null)?->units(self::choices($line)) ?? [];
+        return ($product === null ? null : Bundles::get($product))?->units(self::choices($line)) ?? [];
     }
 
     /** @param array<array-key, mixed> $line */

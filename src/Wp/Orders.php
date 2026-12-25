@@ -7,7 +7,6 @@ declare(strict_types=1);
 namespace WooBundles\Wp;
 
 use WC_Order_Item_Product;
-use WC_Product;
 use WooBundles\Item;
 use WooBundles\MetaKeys;
 
@@ -31,19 +30,19 @@ final class Orders
         if (!$item instanceof WC_Order_Item_Product || !is_string($key) || !is_array($line)) {
             return;
         }
-        $parent = $line[MetaKeys::CART_PARENT] ?? null;
-        if (is_string($parent)) {
+        $parent = Cart::parent($line);
+        if ($parent !== null) {
             $item->add_meta_data(MetaKeys::ORDER_GROUP, $parent, true);
             $cart = Cart::cart();
-            $bundle = $cart === null ? null : ($cart->get_cart_item($parent)['data'] ?? null);
-            if ($bundle instanceof WC_Product) {
+            $bundle = $cart === null ? null : Cart::product($cart->get_cart_item($parent));
+            if ($bundle !== null) {
                 $item->add_meta_data(MetaKeys::ORDER_PART_OF, $bundle->get_name(), true);
             }
 
             return;
         }
-        $product = $line['data'] ?? null;
-        $bundle = $product instanceof WC_Product ? Bundles::get($product) : null;
+        $product = Cart::product($line);
+        $bundle = $product === null ? null : Bundles::get($product);
         if ($bundle === null) {
             return;
         }
