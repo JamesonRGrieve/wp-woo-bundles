@@ -75,11 +75,10 @@ final class AdminFields
         if (!$product instanceof WC_Product || $product->get_type() !== 'simple') {
             return;
         }
-        // phpcs:disable WordPress.Security.NonceVerification.Missing -- WooCommerce verified the editor's nonce.
+        // WooCommerce verified the editor's nonce.
         $text = is_string($_POST[self::ITEMS] ?? null) ? wp_unslash($_POST[self::ITEMS]) : '';
         $pricing = Pricing::tryFrom(is_string($_POST[self::PRICING] ?? null) ? sanitize_key($_POST[self::PRICING]) : '') ?? Pricing::Fixed;
         $discount = is_string($_POST[self::DISCOUNT] ?? null) && is_numeric($_POST[self::DISCOUNT]) ? (float) $_POST[self::DISCOUNT] : 0.0;
-        // phpcs:enable
         try {
             $items = ItemLines::parse($text);
             Bundles::apply($product, $items === [] ? null : new Bundle($items, $pricing, $pricing === Pricing::Sum ? $discount : 0.0));

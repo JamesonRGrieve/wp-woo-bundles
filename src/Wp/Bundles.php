@@ -49,7 +49,11 @@ final class Bundles
         return true;
     }
 
-    /** Sets (or with null, removes) the bundle on a product and saves it when it changed; returns whether it saved. */
+    /**
+     * Sets (or with null, removes) the bundle on a product and saves it when it changed; returns whether it saved.
+     *
+     * @api
+     */
     public static function set(int $productId, ?Bundle $bundle): bool
     {
         $product = wc_get_product($productId);

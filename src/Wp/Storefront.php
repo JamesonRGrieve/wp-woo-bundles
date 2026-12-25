@@ -179,7 +179,6 @@ final class Storefront
     public static function postedChoices(Bundle $bundle): array
     {
         // WooCommerce's add-to-cart handler reads the same request; this only reads which boxes were ticked.
-        // phpcs:ignore WordPress.Security.NonceVerification.Missing
         $posted = $_POST[MetaKeys::CART_OPTIONAL] ?? $_REQUEST[MetaKeys::CART_OPTIONAL] ?? [];
         $ids = is_array($posted) ? array_values(array_map(static fn(mixed $id): int => is_numeric($id) ? (int) $id : 0, $posted)) : [];
 
