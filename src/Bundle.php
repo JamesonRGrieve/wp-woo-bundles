@@ -78,6 +78,22 @@ final readonly class Bundle
     }
 
     /**
+     * How many of each product one bundle includes with the given choices.
+     *
+     * @param list<int> $optionalIds
+     * @return array<int, int> by product ID
+     */
+    public function units(array $optionalIds = []): array
+    {
+        $units = [];
+        foreach ($this->chosen($optionalIds) as $item) {
+            $units[$item->productId] = $item->quantity;
+        }
+
+        return $units;
+    }
+
+    /**
      * One bundle's price with the given choices, for Sum pricing: each chosen item's unit price times its
      * quantity, less the discount, to the cent. Null for a fixed-price bundle (its product's own price applies)
      * or when a chosen item has no price.

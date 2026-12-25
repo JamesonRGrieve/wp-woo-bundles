@@ -14,6 +14,14 @@ use WooBundles\Pricing;
 
 final class BundleTest extends TestCase
 {
+    public function testUnitsAreThoseOfTheRequiredAndTheChosenItems(): void
+    {
+        $bundle = new Bundle([new Item(42, 2), new Item(57, 3, true), new Item(58, 1, true)]);
+
+        self::assertSame([42 => 2], $bundle->units());
+        self::assertSame([42 => 2, 57 => 3], $bundle->units([57, 99]));
+    }
+
     private static function kit(Pricing $pricing = Pricing::Sum, float $discount = 10.0): Bundle
     {
         return new Bundle([new Item(10, 2), new Item(11), new Item(12, 1, true)], $pricing, $discount);

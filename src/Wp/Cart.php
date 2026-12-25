@@ -7,7 +7,10 @@ declare(strict_types=1);
 namespace WooBundles\Wp;
 
 use WC_Cart;
+use WC_Order_Item_Product;
 use WC_Product;
+use WC_Product_Variation;
+use WooBundles\Item;
 use WooBundles\MetaKeys;
 
 /**
@@ -18,6 +21,11 @@ use WooBundles\MetaKeys;
 final class Cart
 {
     private const DOMAIN = 'wp-woo-bundles';
+    /** The bundle of a component line from an order that is placed again, until rebuild() makes the line anew. */
+    private const PAST = 'past-order';
+
+    /** Whether a bundle is being removed, and its components with it. */
+    private static bool $removing = false;
 
     public static function register(): void
     {
@@ -26,9 +34,14 @@ final class Cart
         add_action('woocommerce_before_calculate_totals', self::prices(...), 20);
         add_action('woocommerce_after_cart_item_quantity_update', self::syncQuantity(...), 10, 2);
         add_action('woocommerce_remove_cart_item', self::removeComponents(...), 10, 2);
+        add_action('woocommerce_cart_item_removed', self::removeBundle(...), 10, 2);
+        add_action('woocommerce_check_cart_items', self::check(...), 10, 0);
+        add_filter('woocommerce_order_again_cart_item_data', self::again(...), 10, 2);
+        add_action('woocommerce_ordered_again', self::rebuild(...), 10, 3);
         add_action('woocommerce_cart_item_restored', self::restoreComponents(...), 10, 2);
         add_action('woocommerce_cart_loaded_from_session', self::dropOrphans(...));
         add_filter('woocommerce_cart_item_quantity', self::fixedQuantity(...), 10, 3);
+        add_filter('woocommerce_store_api_product_quantity_editable', self::editable(...), 10, 3);
         add_filter('woocommerce_cart_item_remove_link', self::noRemoveLink(...), 10, 2);
         add_filter('woocommerce_get_item_data', self::partOf(...), 10, 2);
     }
@@ -89,6 +102,7 @@ final class Cart
         if (!$cart instanceof WC_Cart) {
             return;
         }
+        self::settle($cart);
         foreach ($cart->get_cart() as $line) {
             $product = is_array($line) ? ($line['data'] ?? null) : null;
             if (!is_array($line) || !$product instanceof WC_Product) {
@@ -105,6 +119,127 @@ final class Cart
                 Storefront::pricedInCart($product);
             }
         }
+    }
+
+    /**
+     * Before every total: a component line, which costs nothing, holds exactly the units its bundle includes. A line that is
+     * no part of its bundle goes. The block cart and the Store API can set any quantity on any line.
+     */
+    private static function settle(WC_Cart $cart): void
+    {
+        $lines = $cart->cart_contents;
+        $seen = [];
+        foreach ($lines as $key => $line) {
+            $parent = is_array($line) ? ($line[MetaKeys::CART_PARENT] ?? null) : null;
+            if (!is_array($line) || $parent === null) {
+                continue;
+            }
+            $bundle = is_string($parent) && is_array($lines[$parent] ?? null) ? $lines[$parent] : [];
+            $id = self::productId($line);
+            $units = (self::units($bundle)[$id] ?? 0) * self::int($bundle['quantity'] ?? 0);
+            if (!is_string($parent) || $units === 0 || isset($seen[$parent][$id])) {
+                unset($cart->cart_contents[$key]);
+                continue;
+            }
+            $seen[$parent][$id] = true;
+            $line['quantity'] = $units;
+            $cart->cart_contents[$key] = $line;
+        }
+    }
+
+    /** In the cart and at both checkouts: a bundle that lacks a component, or whose contents changed, can't be ordered. */
+    public static function check(): void
+    {
+        $lines = self::cart()?->get_cart() ?? [];
+        $parts = [];
+        foreach ($lines as $line) {
+            $parent = is_array($line) ? ($line[MetaKeys::CART_PARENT] ?? null) : null;
+            if (is_array($line) && is_string($parent)) {
+                $parts[$parent][self::productId($line)] = true;
+            }
+        }
+        foreach ($lines as $key => $line) {
+            $product = is_array($line) ? ($line['data'] ?? null) : null;
+            if (is_array($line) && $product instanceof WC_Product && !isset($line[MetaKeys::CART_PARENT])
+                && array_diff_key(self::units($line), $parts[$key] ?? []) !== []) {
+                wc_add_notice(esc_html(sprintf(
+                    /* translators: %s: bundle name */
+                    __('%s isn\'t complete any more. Please remove it and add it again.', self::DOMAIN),
+                    $product->get_name(),
+                )), 'error');
+            }
+        }
+    }
+
+    /**
+     * An order placed again: its bundle lines remember their choices, and its component lines are made anew from them.
+     *
+     * @return array<array-key, mixed>|mixed
+     */
+    public static function again(mixed $data, mixed $item): mixed
+    {
+        if (!is_array($data) || !$item instanceof WC_Order_Item_Product || $item->get_meta(MetaKeys::ORDER_GROUP) === '') {
+            return $data;
+        }
+        $stored = $item->get_meta(MetaKeys::ORDER_ITEMS);
+        if (!is_string($stored) || $stored === '') {
+            $data[MetaKeys::CART_PARENT] = self::PAST;
+
+            return $data;
+        }
+        $product = $item->get_product();
+        $bundle = $product instanceof WC_Product ? Bundles::get($product) : null;
+        if ($bundle !== null) {
+            $before = json_decode($stored, true);
+            $ids = array_map(
+                static fn(mixed $past): int => Item::fromArray($past)->productId ?? 0,
+                is_array($before) ? array_values($before) : [],
+            );
+            $data[MetaKeys::CART_OPTIONAL] = $bundle->validChoices($ids);
+        }
+
+        return $data;
+    }
+
+    /** @param mixed $cart the new cart's lines, which WooCommerce hands over to be changed */
+    public static function rebuild(mixed $orderId, mixed $items, mixed &$cart): void
+    {
+        $session = self::cart();
+        if (!is_array($cart) || $session === null) {
+            return;
+        }
+        $lines = array_filter($cart, static fn(mixed $line): bool => !is_array($line) || ($line[MetaKeys::CART_PARENT] ?? null) !== self::PAST);
+        foreach ($lines as $key => $line) {
+            if (!is_array($line) || isset($line[MetaKeys::CART_PARENT]) || self::children($line) !== []) {
+                continue;
+            }
+            $children = [];
+            foreach (self::units($line) as $id => $units) {
+                $product = wc_get_product($id);
+                if (!$product instanceof WC_Product || !$product->is_purchasable()) {
+                    continue;
+                }
+                $variation = $product instanceof WC_Product_Variation ? $product->get_variation_attributes() : [];
+                [$productId, $variationId] = $product instanceof WC_Product_Variation ? [$product->get_parent_id(), $id] : [$id, 0];
+                $data = [MetaKeys::CART_PARENT => (string) $key];
+                $child = $session->generate_cart_id($productId, $variationId, $variation, $data);
+                $lines[$child] = [
+                    ...$data,
+                    'key' => $child,
+                    'product_id' => $productId,
+                    'variation_id' => $variationId,
+                    'variation' => $variation,
+                    'quantity' => $units * self::int($line['quantity'] ?? 1),
+                    'data' => $product,
+                    'data_hash' => wc_get_cart_item_data_hash($product),
+                ];
+                $children[] = $child;
+            }
+            if ($children !== []) {
+                $lines[$key] = [...$line, MetaKeys::CART_CHILDREN => $children];
+            }
+        }
+        $cart = $lines;
     }
 
     /** A bundle line's quantity carries to its components. */
@@ -126,7 +261,7 @@ final class Cart
         }
         foreach (self::children($line) as $childKey) {
             $child = $cart->get_cart_item($childKey);
-            $id = self::int($child['variation_id'] ?? 0) ?: self::int($child['product_id'] ?? 0);
+            $id = self::productId($child);
             if ($child !== [] && isset($perSet[$id])) {
                 $cart->set_quantity($childKey, $perSet[$id] * (int) $quantity, false);
             }
@@ -139,10 +274,26 @@ final class Cart
         if (!is_string($key) || !$cart instanceof WC_Cart) {
             return;
         }
+        $removing = self::$removing;
+        self::$removing = true;
         foreach (self::children($cart->get_cart_item($key)) as $childKey) {
             if (isset($cart->cart_contents[$childKey])) {
                 $cart->remove_cart_item($childKey);
             }
+        }
+        self::$removing = $removing;
+    }
+
+    /** Removing a component on its own, which the block cart offers, removes its whole bundle. */
+    public static function removeBundle(mixed $key, mixed $cart): void
+    {
+        if (self::$removing || !is_string($key) || !$cart instanceof WC_Cart) {
+            return;
+        }
+        $line = $cart->removed_cart_contents[$key] ?? null;
+        $parent = is_array($line) ? ($line[MetaKeys::CART_PARENT] ?? null) : null;
+        if (is_string($parent) && isset($cart->cart_contents[$parent])) {
+            $cart->remove_cart_item($parent);
         }
     }
 
@@ -181,6 +332,12 @@ final class Cart
             : $html;
     }
 
+    /** The same in the block cart. */
+    public static function editable(mixed $editable, mixed $product, mixed $line = null): mixed
+    {
+        return is_array($line) && isset($line[MetaKeys::CART_PARENT]) ? false : $editable;
+    }
+
     /** A component line has no remove link of its own. */
     public static function noRemoveLink(mixed $link, mixed $key): mixed
     {
@@ -216,6 +373,25 @@ final class Cart
         $cart = WC()->cart;
 
         return $cart;
+    }
+
+    /**
+     * The units of each product that a cart line's bundle includes, as it is now; none when it isn't a bundle.
+     *
+     * @param array<array-key, mixed> $line
+     * @return array<int, int> by product ID
+     */
+    private static function units(array $line): array
+    {
+        $product = $line['data'] ?? null;
+
+        return ($product instanceof WC_Product ? Bundles::get($product) : null)?->units(self::choices($line)) ?? [];
+    }
+
+    /** @param array<array-key, mixed> $line */
+    private static function productId(array $line): int
+    {
+        return self::int($line['variation_id'] ?? 0) ?: self::int($line['product_id'] ?? 0);
     }
 
     private static function int(mixed $value): int
