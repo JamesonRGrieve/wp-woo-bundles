@@ -111,9 +111,7 @@ def sum_priced(shop: Shop) -> None:
     page = shop.visitor().page(shop.id["build"])
     shop.check("the page starts from the required items", passed="From" in page and "18.00" in page and "Towel" in page)
     who = shop.visitor()
-    build = str(shop.id["build"])
-    fields = {"add-to-cart": build, "quantity": "1", "wcb_optional[]": str(shop.id["towel"])}
-    who.post(f"/?p={build}", fields)
+    who.buy(shop.id["build"], {"wcb_optional[]": str(shop.id["towel"])})
     chosen = [("Built set", 1, 2250), ("Cup", 2, 0), ("Towel", 1, 0)]
     shop.check("the chosen item is added at its discount", passed=who.lines() == chosen, found=who.lines())
 
