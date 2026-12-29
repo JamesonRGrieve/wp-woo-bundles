@@ -38,7 +38,10 @@ final class Storefront
     /** A Sum-priced bundle's price from its required items; a fixed-price bundle keeps its own. */
     public static function price(mixed $price, mixed $product): mixed
     {
-        $bundle = $product instanceof WC_Product ? Bundles::get($product) : null;
+        if (!$product instanceof WC_Product) {
+            return $price;
+        }
+        $bundle = Bundles::get($product);
         if ($bundle === null || $bundle->pricing !== Pricing::Sum || self::$pricing || isset(self::$cartPriced[$product])) {
             return $price;
         }
@@ -49,8 +52,17 @@ final class Storefront
     /** Marks a cart line's bundle as priced with its optional items, so its own price stands. */
     public static function pricedInCart(WC_Product $product): void
     {
-        self::$cartPriced ??= new \WeakMap();
+        self::$cartPriced ??= self::none();
         self::$cartPriced[$product] = true;
+    }
+
+    /** @return \WeakMap<WC_Product, true> */
+    private static function none(): \WeakMap
+    {
+        /** @var \WeakMap<WC_Product, true> $none */
+        $none = new \WeakMap();
+
+        return $none;
     }
 
     /**
@@ -74,7 +86,10 @@ final class Storefront
 
     public static function purchasable(mixed $purchasable, mixed $product): mixed
     {
-        $bundle = $product instanceof WC_Product ? Bundles::get($product) : null;
+        if (!$product instanceof WC_Product) {
+            return $purchasable;
+        }
+        $bundle = Bundles::get($product);
         if ($bundle === null || $bundle->pricing !== Pricing::Sum) {
             return $purchasable;
         }
@@ -127,7 +142,7 @@ final class Storefront
             $label = esc_html(sprintf('%d × %s', $item->quantity, $component->get_name()));
             if ($item->optional) {
                 $extra = $bundle->pricing === Pricing::Sum && is_numeric($component->get_price())
-                    ? ' (+' . wp_strip_all_tags(wc_price((float) $component->get_price() * $item->quantity * (100.0 - $bundle->discount) / 100.0)) . ')'
+                    ? ' (+' . wp_strip_all_tags(wc_price((float) $component->get_price() * (float) $item->quantity * (100.0 - $bundle->discount) / 100.0)) . ')'
                     : '';
                 printf(
                     '<li class="wcb-contents__item wcb-contents__item--optional"><label><input type="checkbox" name="%s[]" value="%d"> %s%s</label></li>',
@@ -147,7 +162,10 @@ final class Storefront
     public static function validate(mixed $valid, mixed $productId, mixed $quantity): mixed
     {
         $product = is_int($productId) || is_string($productId) ? wc_get_product((int) $productId) : null;
-        $bundle = $product instanceof WC_Product ? Bundles::get($product) : null;
+        if (!$product instanceof WC_Product) {
+            return $valid;
+        }
+        $bundle = Bundles::get($product);
         if ($valid !== true || $bundle === null) {
             return $valid;
         }

@@ -112,7 +112,7 @@ final readonly class Bundle
             if ($unit === null) {
                 return null;
             }
-            $sum += $unit * $item->quantity;
+            $sum += $unit * (float) $item->quantity;
         }
 
         return round($sum * (100.0 - $this->discount) / 100.0, 2);
@@ -168,17 +168,15 @@ final readonly class Bundle
             return null;
         }
         $items = [];
-        foreach ($data['items'] as $value) {
-            $item = Item::fromArray($value);
+        foreach (array_map(Item::fromArray(...), Read::array($data['items'])) as $item) {
             if ($item === null) {
                 return null;
             }
             $items[] = $item;
         }
-        $pricing = Pricing::tryFrom(is_string($data['pricing'] ?? null) ? $data['pricing'] : '') ?? Pricing::Fixed;
-        $discount = $data['discount'] ?? 0.0;
+        $pricing = Pricing::tryFrom(Read::string($data['pricing'] ?? null) ?? '') ?? Pricing::Fixed;
         try {
-            return new self($items, $pricing, is_float($discount) || is_int($discount) ? (float) $discount : 0.0);
+            return new self($items, $pricing, Read::float($data['discount'] ?? null) ?? 0.0);
         } catch (InvalidArgumentException) {
             return null;
         }

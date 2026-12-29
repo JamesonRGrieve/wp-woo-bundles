@@ -12,6 +12,7 @@ use WC_Product;
 use WooBundles\Bundle;
 use WooBundles\ItemLines;
 use WooBundles\Pricing;
+use WooBundles\Read;
 
 /**
  * The bundle's contents in the product editor, on the General tab: its items (one per line, `product ID,
@@ -76,7 +77,7 @@ final class AdminFields
             return;
         }
         // WooCommerce verified the editor's nonce.
-        $text = is_string($_POST[self::ITEMS] ?? null) ? wp_unslash($_POST[self::ITEMS]) : '';
+        $text = Read::string(wp_unslash($_POST[self::ITEMS] ?? '')) ?? '';
         $pricing = Pricing::tryFrom(is_string($_POST[self::PRICING] ?? null) ? sanitize_key($_POST[self::PRICING]) : '') ?? Pricing::Fixed;
         $discount = is_string($_POST[self::DISCOUNT] ?? null) && is_numeric($_POST[self::DISCOUNT]) ? (float) $_POST[self::DISCOUNT] : 0.0;
         try {

@@ -12,6 +12,7 @@ use WC_Product;
 use WC_Product_Variation;
 use WooBundles\Item;
 use WooBundles\MetaKeys;
+use WooBundles\Read;
 
 /**
  * A bundle in the cart is its own line plus one line per component it includes. The bundle line carries the
@@ -58,7 +59,9 @@ final class Cart
         if (!is_array($data) || $bundle === null || isset($data[MetaKeys::CART_PARENT])) {
             return $data;
         }
-        $data[MetaKeys::CART_OPTIONAL] ??= Storefront::postedChoices($bundle);
+        if (!isset($data[MetaKeys::CART_OPTIONAL])) {
+            $data[MetaKeys::CART_OPTIONAL] = Storefront::postedChoices($bundle);
+        }
 
         return $data;
     }
@@ -90,8 +93,10 @@ final class Cart
             }
         }
         $contents = $cart->get_cart_contents();
-        if (is_array($contents[$key] ?? null)) {
-            $contents[$key][MetaKeys::CART_CHILDREN] = $children;
+        $added = Read::array($contents[$key] ?? null);
+        if ($added !== []) {
+            $added[MetaKeys::CART_CHILDREN] = $children;
+            $contents[$key] = $added;
             $cart->set_cart_contents($contents);
         }
     }
@@ -150,18 +155,18 @@ final class Cart
     /** In the cart and at both checkouts: a bundle that lacks a component, or whose contents changed, can't be ordered. */
     public static function check(): void
     {
-        $lines = self::cart()?->get_cart() ?? [];
+        $lines = Read::rows(self::cart()?->get_cart());
         $parts = [];
         foreach ($lines as $line) {
             $parent = self::parent($line);
-            if (is_array($line) && $parent !== null) {
+            if ($parent !== null) {
                 $parts[$parent][self::productId($line)] = true;
             }
         }
         foreach ($lines as $key => $line) {
             $product = self::product($line);
-            if (is_array($line) && $product !== null && !isset($line[MetaKeys::CART_PARENT])
-                && array_diff_key(self::units($line), $parts[$key] ?? []) !== []) {
+            if ($product !== null && !isset($line[MetaKeys::CART_PARENT])
+                && array_diff_key(self::units($line), $parts[(string) $key] ?? []) !== []) {
                 wc_add_notice(esc_html(sprintf(
                     /* translators: %s: bundle name */
                     __('%s isn\'t complete any more. Please remove it and add it again.', self::DOMAIN),
@@ -190,10 +195,9 @@ final class Cart
         $product = $item->get_product();
         $bundle = $product instanceof WC_Product ? Bundles::get($product) : null;
         if ($bundle !== null) {
-            $before = json_decode($stored, true);
             $ids = array_map(
                 static fn(mixed $past): int => Item::fromArray($past)->productId ?? 0,
-                is_array($before) ? array_values($before) : [],
+                array_values(Read::array(json_decode($stored, true))),
             );
             $data[MetaKeys::CART_OPTIONAL] = $bundle->validChoices($ids);
         }
@@ -315,7 +319,7 @@ final class Cart
         if (!$cart instanceof WC_Cart) {
             return;
         }
-        foreach ($cart->cart_contents as $key => $line) {
+        foreach (Read::rows($cart->cart_contents) as $key => $line) {
             $parent = self::parent($line);
             if ($parent !== null && !isset($cart->cart_contents[$parent])) {
                 unset($cart->cart_contents[$key]);
@@ -326,9 +330,9 @@ final class Cart
     /** A component line's quantity is shown, not editable. */
     public static function fixedQuantity(mixed $html, mixed $key, mixed $line): mixed
     {
-        return is_array($line) && isset($line[MetaKeys::CART_PARENT]) && is_numeric($line['quantity'] ?? null)
-            ? (string) (int) $line['quantity']
-            : $html;
+        $units = is_array($line) && isset($line[MetaKeys::CART_PARENT]) ? Read::scalar($line['quantity'] ?? null) : null;
+
+        return is_numeric($units) ? (string) (int) $units : $html;
     }
 
     /** The same in the block cart. */
@@ -368,17 +372,15 @@ final class Cart
     /** A cart line's product. */
     public static function product(mixed $line): ?WC_Product
     {
-        $product = is_array($line) ? ($line['data'] ?? null) : null;
+        $product = static fn(mixed $value): ?WC_Product => $value instanceof WC_Product ? $value : null;
 
-        return $product instanceof WC_Product ? $product : null;
+        return $product(Read::array($line)['data'] ?? null);
     }
 
     /** The key of the bundle line that a component line belongs to. */
     public static function parent(mixed $line): ?string
     {
-        $parent = is_array($line) ? ($line[MetaKeys::CART_PARENT] ?? null) : null;
-
-        return is_string($parent) ? $parent : null;
+        return Read::string(Read::array($line)[MetaKeys::CART_PARENT] ?? null);
     }
 
     /** The session's cart, or null where WooCommerce has none (admin, REST, cron). */
@@ -420,9 +422,7 @@ final class Cart
      */
     public static function choices(array $line): array
     {
-        $choices = $line[MetaKeys::CART_OPTIONAL] ?? [];
-
-        return is_array($choices) ? array_values(array_filter($choices, is_int(...))) : [];
+        return array_values(Read::ints($line[MetaKeys::CART_OPTIONAL] ?? null));
     }
 
     /**
@@ -431,8 +431,6 @@ final class Cart
      */
     public static function children(array $line): array
     {
-        $children = $line[MetaKeys::CART_CHILDREN] ?? [];
-
-        return is_array($children) ? array_values(array_filter($children, is_string(...))) : [];
+        return array_values(Read::strings($line[MetaKeys::CART_CHILDREN] ?? null));
     }
 }
